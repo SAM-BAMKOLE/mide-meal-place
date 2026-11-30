@@ -1,0 +1,13 @@
+{
+  "name": "init",
+  "checksum": "d0c0e8f8a6b8f5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5",
+  "finished_at": "2026-11-30T07:36:00.000Z",
+  "steps": 1,
+  "schema": "prisma/schema.prisma",
+  "started_at": "2026-11-30T07:36:00.000Z",
+  "applied_steps_count": 0,
+  "databases_names": ["mides_meal_place"],
+  "logs": "init migration",
+  "rolled_back_at": null,
+  "rolled_back_steps_count": 0
+}
