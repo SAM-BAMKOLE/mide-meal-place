@@ -1,23 +1,22 @@
-"use node";
-
 import { NextRequest, NextResponse } from "next/server";
-import { prisma, OrderStatus } from "@/lib/prisma";
-import { auth } from "@/lib/auth/auth";
+import { forbidden, getAdminSession } from "@/lib/auth/admin";
 import { serializePrisma } from "@/lib/data/serialize";
+import { ORDER_STATUSES, type OrderStatus } from "@/lib/orders";
+import { prisma } from "@/lib/prisma";
 
 export async function GET(request: NextRequest) {
+  if (!(await getAdminSession(request))) return forbidden();
+
   try {
-    const session = await auth.api.getSession({ headers: request.headers });
-
-    if (!session || session.user.role !== "ADMIN") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    }
-
     const { searchParams } = new URL(request.url);
-    const status = searchParams.get("status") as OrderStatus | undefined;
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "20");
+    const requestedStatus = searchParams.get("status");
+    const status = ORDER_STATUSES.includes(requestedStatus as OrderStatus)
+      ? (requestedStatus as OrderStatus)
+      : undefined;
 
+    // Invalid numbers fall back to sensible values instead of crashing the query.
+    const page = Math.max(Number.parseInt(searchParams.get("page") ?? "", 10) || 1, 1);
+    const limit = Math.min(Math.max(Number.parseInt(searchParams.get("limit") ?? "", 10) || 50, 1), 100);
     const where = status ? { status } : {};
 
     const [orders, total] = await Promise.all([
@@ -26,7 +25,7 @@ export async function GET(request: NextRequest) {
         orderBy: { createdAt: "desc" },
         skip: (page - 1) * limit,
         take: limit,
-        include: { orderItems: { include: { menuItem: true } } },
+        include: { orderItems: { include: { menuItem: { select: { id: true, name: true } } } } },
       }),
       prisma.order.count({ where }),
     ]);

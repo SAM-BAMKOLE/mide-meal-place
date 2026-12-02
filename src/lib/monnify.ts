@@ -17,7 +17,7 @@ interface MonnifyInitResult {
 
 interface MonnifyVerifyResult {
   success: boolean;
-  paymentStatus?: "SUCCESS" | "FAILED";
+  paymentStatus?: "SUCCESS" | "FAILED" | "PENDING";
   amount?: number;
   error?: string;
 }
@@ -30,6 +30,29 @@ const MONNIFY_CONTRACT_CODE = process.env.MONNIFY_CONTRACT_CODE || "";
 function getAuthHeader(): string {
   const credentials = `${MONNIFY_API_KEY}:${MONNIFY_SECRET_KEY}`;
   return `Basic ${Buffer.from(credentials).toString("base64")}`;
+}
+
+async function getMonnifyAccessToken(): Promise<string | null> {
+  try {
+    const response = await fetch(`${MONNIFY_BASE_URL}/api/v1/auth/login`, {
+      method: "POST",
+      headers: {
+        Authorization: getAuthHeader(),
+      },
+      cache: "no-store",
+    });
+
+    const data = await response.json();
+    if (!response.ok || data.requestSuccessful !== true) {
+      console.error("Monnify auth error:", data.responseMessage || response.statusText);
+      return null;
+    }
+
+    return data.responseBody?.accessToken ?? null;
+  } catch (error) {
+    console.error("Monnify auth request error:", error);
+    return null;
+  }
 }
 
 export async function initMonnifyPayment(params: MonnifyInitParams): Promise<MonnifyInitResult> {
@@ -84,47 +107,53 @@ export async function initMonnifyPayment(params: MonnifyInitParams): Promise<Mon
   }
 }
 
-export async function verifyMonnifyPayment(transactionReference: string): Promise<MonnifyVerifyResult> {
+export async function verifyMonnifyPayment(reference: string): Promise<MonnifyVerifyResult> {
   if (!MONNIFY_API_KEY || !MONNIFY_SECRET_KEY) {
     return { success: false, error: "Monnify credentials not configured" };
   }
 
   try {
-    const response = await fetch(`${MONNIFY_BASE_URL}/api/v1/merchant/transactions/query?transactionReference=${transactionReference}`, {
-      method: "GET",
-      headers: {
-        Authorization: getAuthHeader(),
+    const accessToken = await getMonnifyAccessToken();
+    if (!accessToken) {
+      return { success: false, error: "Failed to authenticate with Monnify" };
+    }
+
+    // Monnify transaction references contain "|" (e.g. MNFY|...), while merchant payment references do not.
+    const queryParam = reference.includes("|") ? "transactionReference" : "paymentReference";
+    const response = await fetch(
+      `${MONNIFY_BASE_URL}/api/v2/merchant/transactions/query?${queryParam}=${encodeURIComponent(reference)}`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+        cache: "no-store",
       },
-    });
+    );
 
     const data = await response.json();
 
-    if (!response.ok || data.requestSuccessful !== true) {
+    if (!response.ok || data.requestSuccessful !== true || !data.responseBody) {
       return { success: false, error: data.responseMessage || "Failed to verify payment" };
     }
 
     const transaction = data.responseBody;
-    const isSuccess = transaction.paymentStatus === "PAID" || transaction.paymentStatus === "SUCCESS";
+    const rawStatus = String(transaction.paymentStatus ?? "").toUpperCase();
+
+    let paymentStatus: MonnifyVerifyResult["paymentStatus"] = "PENDING";
+    if (rawStatus === "PAID" || rawStatus === "OVERPAID" || rawStatus === "SUCCESS") {
+      paymentStatus = "SUCCESS";
+    } else if (rawStatus === "FAILED" || rawStatus === "CANCELLED" || rawStatus === "EXPIRED") {
+      paymentStatus = "FAILED";
+    }
 
     return {
       success: true,
-      paymentStatus: isSuccess ? "SUCCESS" : "FAILED",
-      amount: transaction.amountPaid,
+      paymentStatus,
+      amount: Number(transaction.amountPaid ?? 0),
     };
   } catch (error) {
     console.error("Monnify verify error:", error);
     return { success: false, error: "Failed to verify payment" };
   }
-}
-
-export function verifyMonnifyWebhookSignature(payload: string, signature: string): boolean {
-  if (!MONNIFY_SECRET_KEY) return false;
-  
-  const crypto = require("crypto");
-  const expectedSignature = crypto
-    .createHmac("sha512", MONNIFY_SECRET_KEY)
-    .update(payload)
-    .digest("hex");
-  
-  return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature));
 }

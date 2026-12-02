@@ -1,21 +1,12 @@
-"use node";
-
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth/auth";
+import { parseBody } from "@/lib/api";
+import { forbidden, getAdminSession } from "@/lib/auth/admin";
 import { serializePrisma } from "@/lib/data/serialize";
-
-async function checkAdmin(request: NextRequest) {
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session || session.user.role !== "ADMIN") {
-    return null;
-  }
-  return session;
-}
+import { prisma } from "@/lib/prisma";
+import { menuItemSchema } from "@/lib/validation/admin";
 
 export async function GET(request: NextRequest) {
-  const session = await checkAdmin(request);
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  if (!(await getAdminSession(request))) return forbidden();
 
   try {
     const items = await prisma.menuItem.findMany({
@@ -24,28 +15,32 @@ export async function GET(request: NextRequest) {
     });
     return NextResponse.json({ items: serializePrisma(items) });
   } catch (error) {
+    console.error("Fetch menu items error:", error);
     return NextResponse.json({ error: "Failed to fetch items" }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
-  const session = await checkAdmin(request);
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  if (!(await getAdminSession(request))) return forbidden();
+
+  const { data, error } = await parseBody(request, menuItemSchema);
+  if (error) return error;
 
   try {
-    const body = await request.json();
     const item = await prisma.menuItem.create({
       data: {
-        name: body.name,
-        description: body.description,
-        price: body.price,
-        categoryId: body.categoryId,
-        isAvailable: body.isAvailable ?? true,
-        displayOrder: body.displayOrder ?? 0,
+        name: data.name,
+        description: data.description ?? null,
+        price: data.price,
+        categoryId: data.categoryId,
+        image: data.image ?? null, // the image was never saved before
+        isAvailable: data.isAvailable ?? true,
+        displayOrder: data.displayOrder ?? 0,
       },
     });
-    return NextResponse.json(serializePrisma(item));
+    return NextResponse.json(serializePrisma(item), { status: 201 });
   } catch (error) {
+    console.error("Create menu item error:", error);
     return NextResponse.json({ error: "Failed to create item" }, { status: 500 });
   }
 }

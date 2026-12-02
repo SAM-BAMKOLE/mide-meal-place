@@ -1,47 +1,43 @@
-"use node";
-
 import { NextRequest, NextResponse } from "next/server";
+import { parseBody } from "@/lib/api";
+import { forbidden, getAdminSession } from "@/lib/auth/admin";
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth/auth";
-
-async function checkAdmin(request: NextRequest) {
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session || session.user.role !== "ADMIN") {
-    return null;
-  }
-  return session;
-}
+import { categorySchema } from "@/lib/validation/admin";
 
 export async function GET(request: NextRequest) {
-  const session = await checkAdmin(request);
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  if (!(await getAdminSession(request))) return forbidden();
 
   try {
     const categories = await prisma.category.findMany({
       orderBy: { displayOrder: "asc" },
+      include: { _count: { select: { menuItems: true } } },
     });
     return NextResponse.json({ categories });
   } catch (error) {
+    console.error("Fetch categories error:", error);
     return NextResponse.json({ error: "Failed to fetch categories" }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
-  const session = await checkAdmin(request);
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  if (!(await getAdminSession(request))) return forbidden();
+
+  const { data, error } = await parseBody(request, categorySchema);
+  if (error) return error;
 
   try {
-    const body = await request.json();
     const category = await prisma.category.create({
       data: {
-        name: body.name,
-        description: body.description,
-        image: body.image,
-        displayOrder: body.displayOrder ?? 0,
+        name: data.name,
+        description: data.description ?? null,
+        image: data.image ?? null,
+        isActive: data.isActive ?? true,
+        displayOrder: data.displayOrder ?? 0,
       },
     });
-    return NextResponse.json(category);
+    return NextResponse.json(category, { status: 201 });
   } catch (error) {
+    console.error("Create category error:", error);
     return NextResponse.json({ error: "Failed to create category" }, { status: 500 });
   }
 }

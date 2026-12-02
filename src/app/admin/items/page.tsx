@@ -1,27 +1,8 @@
-import { Suspense } from "react"
-import { Header } from "@/components/layout/Header"
-import { Footer } from "@/components/layout/Footer"
-import { AdminLayout } from "@/app/admin/AdminLayout"
-import { AdminItemsContent } from "./ItemsContent"
+import type { Metadata } from "next";
+import { AdminItemsContent } from "./ItemsContent";
+
+export const metadata: Metadata = { title: "Menu items" };
 
 export default function AdminItemsPage() {
-  return (
-    <div className="flex min-h-screen flex-col">
-      <Header />
-      <main className="flex-1">
-        <AdminLayout>
-          <Suspense
-            fallback={
-              <div className="mx-auto max-w-7xl px-4 py-8">
-                <div className="h-96 animate-pulse rounded-lg bg-muted" />
-              </div>
-            }
-          >
-            <AdminItemsContent />
-          </Suspense>
-        </AdminLayout>
-      </main>
-      <Footer />
-    </div>
-  )
+  return <AdminItemsContent />;
 }

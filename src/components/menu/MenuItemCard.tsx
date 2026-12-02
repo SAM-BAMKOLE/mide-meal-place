@@ -1,29 +1,24 @@
-"use client"
+"use client";
 
-import { Plus } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { FoodImage } from "@/components/shared/FoodImage"
-import { QuantityStepper } from "@/components/shared/QuantityStepper"
-import { useCart } from "@/hooks/use-cart"
-import { cn, formatNaira } from "@/lib/utils"
-import type { MenuItem } from "@/types/menu"
+import { Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { FoodImage } from "@/components/shared/FoodImage";
+import { QuantityStepper } from "@/components/shared/QuantityStepper";
+import { useCart } from "@/hooks/use-cart";
+import { cn, formatNaira } from "@/lib/utils";
+import type { MenuItem } from "@/types/menu";
 
 interface MenuItemCardProps {
-  item: MenuItem
-  variant?: "default" | "compact"
-  showCategory?: boolean
+  item: MenuItem;
+  variant?: "default" | "compact";
+  showCategory?: boolean;
 }
 
-export function MenuItemCard({
-  item,
-  variant = "default",
-  showCategory = true,
-}: MenuItemCardProps) {
-  const { state, addItem, updateQuantity, removeItem } = useCart()
-  const quantity =
-    state.items.find((line) => line.menuItemId === item.id)?.quantity ?? 0
-  const price = Number(item.price)
-  const isCompact = variant === "compact"
+export function MenuItemCard({ item, variant = "default", showCategory = true }: MenuItemCardProps) {
+  const { state, addItem, updateQuantity, removeItem } = useCart();
+  const quantity = state.items.find((line) => line.menuItemId === item.id)?.quantity ?? 0;
+  const price = Number(item.price);
+  const isCompact = variant === "compact";
 
   function handleAdd() {
     addItem({
@@ -32,13 +27,13 @@ export function MenuItemCard({
       name: item.name,
       price,
       image: item.image ?? undefined,
-    })
+    });
   }
 
-  let action: React.ReactNode
+  let action: React.ReactNode;
 
   if (!item.isAvailable) {
-    action = <span className="text-sm text-muted-foreground">Unavailable</span>
+    action = <span className="text-sm text-muted-foreground">Unavailable</span>;
   } else if (quantity > 0) {
     action = (
       <QuantityStepper
@@ -47,7 +42,7 @@ export function MenuItemCard({
         onChange={(next) => updateQuantity(item.id, next)}
         onRemove={() => removeItem(item.id)}
       />
-    )
+    );
   } else {
     action = (
       <Button
@@ -59,20 +54,20 @@ export function MenuItemCard({
         <Plus className="size-4" />
         Add
       </Button>
-    )
+    );
   }
 
   return (
     <article
       className={cn(
         "group flex h-full",
-        isCompact ? "items-center gap-4 rounded-2xl border p-3" : "flex-col"
+        isCompact ? "items-center gap-4 rounded-2xl border p-3" : "flex-col",
       )}
     >
       <div
         className={cn(
           "relative shrink-0 overflow-hidden bg-muted",
-          isCompact ? "size-24 rounded-xl" : "aspect-[4/3] rounded-2xl"
+          isCompact ? "size-24 rounded-xl" : "aspect-[4/3] rounded-2xl",
         )}
       >
         <FoodImage
@@ -85,23 +80,21 @@ export function MenuItemCard({
           }
           className={cn(
             "transition-transform duration-500",
-            item.isAvailable ? "group-hover:scale-105" : "opacity-60 grayscale"
+            item.isAvailable ? "group-hover:scale-105" : "opacity-60 grayscale",
           )}
         />
       </div>
 
       <div className={cn("flex min-w-0 flex-1 flex-col", !isCompact && "pt-4")}>
         {showCategory && !isCompact && item.category && (
-          <p className="mb-1 text-xs font-medium text-muted-foreground">
-            {item.category.name}
-          </p>
+          <p className="mb-1 text-xs font-medium text-muted-foreground">{item.category.name}</p>
         )}
-        <h3 className="line-clamp-2 leading-snug font-semibold">{item.name}</h3>
+        <h3 className="line-clamp-2 font-semibold leading-snug">{item.name}</h3>
         {item.description && (
           <p
             className={cn(
               "mt-1 text-sm leading-6 text-muted-foreground",
-              isCompact ? "line-clamp-1" : "line-clamp-2"
+              isCompact ? "line-clamp-1" : "line-clamp-2",
             )}
           >
             {item.description}
@@ -111,7 +104,7 @@ export function MenuItemCard({
         <div
           className={cn(
             "mt-auto flex items-center justify-between gap-3",
-            isCompact ? "min-h-12 pt-2" : "min-h-14 pt-4"
+            isCompact ? "min-h-12 pt-2" : "min-h-14 pt-4",
           )}
         >
           <p className="font-semibold tabular-nums">{formatNaira(price)}</p>
@@ -119,5 +112,5 @@ export function MenuItemCard({
         </div>
       </div>
     </article>
-  )
+  );
 }

@@ -1,57 +1,48 @@
-"use node";
-
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth/auth";
+import { parseBody, prismaCode } from "@/lib/api";
+import { forbidden, getAdminSession } from "@/lib/auth/admin";
 import { serializePrisma } from "@/lib/data/serialize";
+import { prisma } from "@/lib/prisma";
+import { menuItemSchema } from "@/lib/validation/admin";
 
-async function checkAdmin(request: NextRequest) {
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session || session.user.role !== "ADMIN") {
-    return null;
-  }
-  return session;
-}
+type RouteContext = { params: Promise<{ id: string }> };
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const session = await checkAdmin(request);
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+export async function PATCH(request: NextRequest, { params }: RouteContext) {
+  if (!(await getAdminSession(request))) return forbidden();
+
+  const { data, error } = await parseBody(request, menuItemSchema.partial());
+  if (error) return error;
 
   try {
     const { id } = await params;
-    const body = await request.json();
-    const item = await prisma.menuItem.update({
-      where: { id },
-      data: {
-        ...(body.name !== undefined && { name: body.name }),
-        ...(body.description !== undefined && { description: body.description }),
-        ...(body.price !== undefined && { price: body.price }),
-        ...(body.categoryId !== undefined && { categoryId: body.categoryId }),
-        ...(body.isAvailable !== undefined && { isAvailable: body.isAvailable }),
-        ...(body.displayOrder !== undefined && { displayOrder: body.displayOrder }),
-      },
-    });
+    const item = await prisma.menuItem.update({ where: { id }, data });
     return NextResponse.json(serializePrisma(item));
   } catch (error) {
+    if (prismaCode(error) === "P2025") {
+      return NextResponse.json({ error: "Item not found" }, { status: 404 });
+    }
+    console.error("Update menu item error:", error);
     return NextResponse.json({ error: "Failed to update item" }, { status: 500 });
   }
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const session = await checkAdmin(request);
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+export async function DELETE(request: NextRequest, { params }: RouteContext) {
+  if (!(await getAdminSession(request))) return forbidden();
 
   try {
     const { id } = await params;
     await prisma.menuItem.delete({ where: { id } });
     return NextResponse.json({ success: true });
   } catch (error) {
+    const code = prismaCode(error);
+    if (code === "P2025") return NextResponse.json({ error: "Item not found" }, { status: 404 });
+    if (code === "P2003" || code === "P2014") {
+      return NextResponse.json(
+        { error: "This dish is part of past orders. Mark it unavailable instead." },
+        { status: 409 },
+      );
+    }
+    console.error("Delete menu item error:", error);
     return NextResponse.json({ error: "Failed to delete item" }, { status: 500 });
   }
 }

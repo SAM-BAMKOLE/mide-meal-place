@@ -1,442 +1,189 @@
-"use client"
+"use client";
 
-import { useState, useEffect } from "react"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import { Badge } from "@/components/ui/badge"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
-import { useToast } from "@/components/ui/use-toast"
-import { zodResolver } from "@hookform/resolvers/zod"
-import * as z from "zod"
-import { useForm } from "react-hook-form"
-import { Plus, Edit2, Trash2 } from "lucide-react"
-import { useItems } from "@/hooks/use-items"
-import { formatNaira } from "@/lib/utils"
-import { ImageUpload } from "@/components/shared/ImageUpload"
+import { useState } from "react";
+import { Pencil, Plus, Soup, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { ItemFormDialog, type ItemFormValues } from "@/components/admin/ItemFormDialog";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { FoodImage } from "@/components/shared/FoodImage";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useItems } from "@/hooks/use-items";
+import { formatNaira } from "@/lib/utils";
 
-const menuItemSchema = z.object({
-  name: z.string().min(2, "Name must be at least 2 characters"),
-  description: z.string().min(10, "Description must be at least 10 characters"),
-  price: z.preprocess(
-    (val) => (typeof val === "string" ? parseFloat(val) : val),
-    z.number().min(0, "Price must be positive")
-  ),
-  categoryId: z.string().min(1, "Please select a category"),
-  image: z.string().optional(),
-  isAvailable: z.boolean().default(true),
-  displayOrder: z.preprocess(
-    (val) => (typeof val === "string" ? parseInt(val, 10) : val),
-    z.number().default(0)
-  ),
-})
-
-type MenuItemFormValues = {
-  name: string
-  description: string
-  price: number
-  categoryId: string
-  image?: string
-  isAvailable: boolean
-  displayOrder: number
-}
+type DialogState = { mode: "create" } | { mode: "edit"; id: string } | null;
 
 export function AdminItemsContent() {
-  const {
-    items,
-    categories,
-    loading,
-    refetch,
-    createItem,
-    updateItem,
-    deleteItem,
-    toggleAvailability,
-  } = useItems()
-  const { toast } = useToast()
+  const { items, categories, loading, refetch, createItem, updateItem, deleteItem, toggleAvailability } =
+    useItems();
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
 
-  const [open, setOpen] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const editing = dialog?.mode === "edit" ? items.find((item) => item.id === dialog.id) : undefined;
+  // Show category names, not IDs, in the form's dropdown.
+  const categoryOptions = categories.map((category) => ({ value: category.id, label: category.name }));
 
-  const form = useForm<MenuItemFormValues>({
-    resolver: zodResolver(menuItemSchema) as any,
-    defaultValues: {
-      name: "",
-      description: "",
-      price: 0,
-      categoryId: "",
-      image: "",
-      isAvailable: true,
-      displayOrder: 0,
-    },
-  })
+  async function save(values: ItemFormValues) {
+    const data = {
+      name: values.name,
+      description: values.description || undefined,
+      price: values.price,
+      categoryId: values.categoryId,
+      image: values.image || undefined,
+      isAvailable: values.isAvailable,
+      displayOrder: values.displayOrder,
+    };
 
-  useEffect(() => {
-    if (editingId) {
-      const item = items.find((i) => i.id === editingId)
-      if (item) {
-        form.reset({
-          name: item.name,
-          description: item.description || "",
-          price: Number(item.price),
-          categoryId: item.categoryId,
-          image: item.image || "",
-          isAvailable: item.isAvailable,
-          displayOrder: item.displayOrder,
-        })
-      }
-    } else {
-      form.reset({
-        name: "",
-        description: "",
-        price: 0,
-        categoryId: "",
-        image: "",
-        isAvailable: true,
-        displayOrder: 0,
-      })
-    }
-  }, [editingId, items, form])
+    if (dialog?.mode === "edit") await updateItem(dialog.id, data);
+    else await createItem(data);
 
-  const onSubmit = async (values: MenuItemFormValues) => {
-    setIsSubmitting(true)
+    toast.success(dialog?.mode === "edit" ? "Dish updated" : "Dish added");
+    await refetch();
+  }
+
+  async function setAvailable(id: string, isAvailable: boolean) {
     try {
-      if (editingId) {
-        await updateItem(editingId, {
-          name: values.name,
-          description: values.description,
-          price: values.price,
-          categoryId: values.categoryId,
-          image: values.image || undefined,
-          isAvailable: values.isAvailable,
-          displayOrder: values.displayOrder,
-        })
-        toast("Menu item updated")
-      } else {
-        await createItem({
-          name: values.name,
-          description: values.description,
-          price: values.price,
-          categoryId: values.categoryId,
-          image: values.image || undefined,
-          isAvailable: values.isAvailable,
-          displayOrder: values.displayOrder,
-        })
-        toast("Menu item created")
-      }
-      setOpen(false)
-      setEditingId(null)
-      refetch()
-    } catch (error) {
-      toast("Failed to save menu item")
-    } finally {
-      setIsSubmitting(false)
+      await toggleAvailability(id, isAvailable);
+      await refetch();
+    } catch {
+      toast.error("Couldn't update availability.");
     }
   }
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this menu item?")) return
+  async function remove({ id }: { id: string; name: string }) {
     try {
-      await deleteItem(id)
-      toast("Menu item deleted")
-      refetch()
-    } catch (error) {
-      toast("Failed to delete menu item")
+      await deleteItem(id);
+      toast.success("Dish deleted");
+      await refetch();
+    } catch {
+      toast.error("Couldn't delete it. A dish with past orders can't be deleted, so switch it off instead.");
     }
-  }
-
-  const handleToggle = async (id: string, isAvailable: boolean) => {
-    try {
-      await toggleAvailability(id, !isAvailable)
-      refetch()
-    } catch (error) {
-      toast.error("Failed to update availability")
-    }
-  }
-
-  const handleImageUpload = (url: string) => {
-    form.setValue("image", url)
-  }
-
-  if (loading) {
-    return (
-      <div className="mx-auto max-w-7xl px-4 py-8">
-        <div className="h-64 animate-pulse rounded-lg bg-muted" />
-      </div>
-    )
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8">
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Menu Items</h1>
-          <p className="mt-1 text-muted-foreground">
-            Manage your restaurant menu
-          </p>
-        </div>
-        <Button
-          onClick={() => {
-            setEditingId(null)
-            setOpen(true)
-          }}
-          className="gap-2"
-        >
-          <Plus className="h-4 w-4" /> Add Item
-        </Button>
-      </div>
+    <>
+      <PageHeader
+        compact
+        title="Menu items"
+        description="Add dishes, change prices and mark what's sold out."
+        action={
+          <Button
+            type="button"
+            className="h-10 rounded-full px-5"
+            onClick={() => setDialog({ mode: "create" })}
+            disabled={loading || categories.length === 0}
+          >
+            <Plus className="size-4" />
+            Add dish
+          </Button>
+        }
+      />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">All Menu Items</CardTitle>
-        </CardHeader>
-        <CardContent>
+      {!loading && categories.length === 0 && (
+        <p className="mb-6 rounded-xl bg-muted px-4 py-3 text-sm">Add a category first, then you can add dishes to it.</p>
+      )}
+
+      {loading ? (
+        <div className="h-72 animate-pulse rounded-2xl bg-muted" aria-busy="true" />
+      ) : items.length === 0 ? (
+        <EmptyState icon={Soup} title="No dishes yet" description="Add your first dish and it will appear on the menu." />
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead className="text-center">Image</TableHead>
+                <TableHead className="pl-5">Dish</TableHead>
                 <TableHead>Category</TableHead>
                 <TableHead className="text-right">Price</TableHead>
                 <TableHead className="text-center">Available</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="pr-5 text-right">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    className="h-24 text-center text-muted-foreground"
-                  >
-                    No menu items found
+              {items.map((item) => (
+                <TableRow key={item.id}>
+                  <TableCell className="pl-5">
+                    <div className="flex items-center gap-3">
+                      <div className="relative size-11 shrink-0 overflow-hidden rounded-lg bg-muted">
+                        <FoodImage src={item.image} alt="" sizes="44px" />
+                      </div>
+                      <p className="font-medium">{item.name}</p>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{item.category?.name ?? "No category"}</TableCell>
+                  <TableCell className="text-right font-medium tabular-nums">
+                    {formatNaira(Number(item.price))}
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <Switch
+                      aria-label={`${item.name} is available`}
+                      checked={item.isAvailable}
+                      onCheckedChange={(checked) => setAvailable(item.id, checked)}
+                    />
+                  </TableCell>
+                  <TableCell className="pr-5">
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setDialog({ mode: "edit", id: item.id })}
+                        aria-label={`Edit ${item.name}`}
+                      >
+                        <Pencil className="size-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="text-muted-foreground hover:text-destructive"
+                        onClick={() => setPendingDelete({ id: item.id, name: item.name })}
+                        aria-label={`Delete ${item.name}`}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
-              ) : (
-                items.map((item) => (
-                  <TableRow key={item.id} className="hover:bg-muted/50">
-                    <TableCell className="font-medium">{item.name}</TableCell>
-                    <TableCell className="text-center">
-                      {item.image ? (
-                        <img
-                          src={item.image}
-                          alt={item.name}
-                          className="h-10 w-10 rounded object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-10 w-10 items-center justify-center rounded bg-muted text-xs">
-                          📷
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">
-                        {item.category?.name || "Uncategorized"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right font-medium">
-                      {formatNaira(Number(item.price))}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <Switch
-                        checked={item.isAvailable}
-                        onCheckedChange={() =>
-                          handleToggle(item.id, item.isAvailable)
-                        }
-                      />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        size="icon"
-                        onClick={() => {
-                          setEditingId(item.id)
-                          setOpen(true)
-                        }}
-                        aria-label="Edit"
-                      >
-                        <Edit2 className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="destructive"
-                        onClick={() => handleDelete(item.id)}
-                        aria-label="Delete"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
+              ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+        </div>
+      )}
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {editingId ? "Edit Menu Item" : "Add Menu Item"}
-            </DialogTitle>
-            <DialogDescription>
-              Manage menu items for your restaurant
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            onSubmit={form.handleSubmit(onSubmit as any)}
-            className="space-y-4 p-4"
-          >
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <label className="text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                  Item Name
-                </label>
-                <Input
-                  placeholder="e.g. Jollof Rice"
-                  {...form.register("name")}
-                  disabled={isSubmitting}
-                />
-                {form.formState.errors.name && (
-                  <p className="text-xs text-destructive">
-                    {form.formState.errors.name.message}
-                  </p>
-                )}
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                  Category
-                </label>
-                <Select
-                  onValueChange={(value) =>
-                    value && form.setValue("categoryId", value)
-                  }
-                  value={form.getValues("categoryId")}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {categories.map((cat) => (
-                      <SelectItem key={cat.id} value={cat.id}>
-                        {cat.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {form.formState.errors.categoryId && (
-                  <p className="text-xs text-destructive">
-                    {form.formState.errors.categoryId.message}
-                  </p>
-                )}
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                  Price (₦)
-                </label>
-                <Input
-                  type="number"
-                  placeholder="0"
-                  {...form.register("price")}
-                  disabled={isSubmitting}
-                />
-                {form.formState.errors.price && (
-                  <p className="text-xs text-destructive">
-                    {form.formState.errors.price.message}
-                  </p>
-                )}
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                  Description
-                </label>
-                <Input
-                  placeholder="Describe the dish..."
-                  {...form.register("description")}
-                  disabled={isSubmitting}
-                />
-                {form.formState.errors.description && (
-                  <p className="text-xs text-destructive">
-                    {form.formState.errors.description.message}
-                  </p>
-                )}
-              </div>
-            </div>
+      {dialog && (dialog.mode === "create" || editing) && (
+        <ItemFormDialog
+          item={
+            editing && {
+              name: editing.name,
+              description: editing.description ?? "",
+              price: Number(editing.price),
+              categoryId: editing.categoryId,
+              image: editing.image ?? "",
+              isAvailable: editing.isAvailable,
+              displayOrder: editing.displayOrder,
+            }
+          }
+          categoryOptions={categoryOptions}
+          onSubmit={save}
+          onClose={() => setDialog(null)}
+        />
+      )}
 
-            <div className="space-y-2">
-              <label className="text-sm leading-none font-medium">
-                Menu Item Image
-              </label>
-              <ImageUpload
-                currentUrl={form.getValues("image")}
-                endpoint="menuItemImage"
-                onUploadComplete={handleImageUpload}
-                label="Upload Menu Item Image"
-              />
-            </div>
-
-            <div className="flex items-center gap-4 pt-4">
-              <label className="flex cursor-pointer items-center gap-2">
-                <Switch
-                  checked={form.getValues("isAvailable")}
-                  onCheckedChange={(checked) =>
-                    form.setValue("isAvailable", checked)
-                  }
-                />
-                Available
-              </label>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                Display Order
-              </label>
-              <Input
-                type="number"
-                placeholder="0"
-                {...form.register("displayOrder")}
-                disabled={isSubmitting}
-              />
-            </div>
-
-            <DialogFooter className="border-t pt-6">
-              <Button
-                type="button"
-                onClick={() => setOpen(false)}
-                variant="outline"
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? "Saving..." : "Save Item"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </div>
-  )
+      {pendingDelete && (
+        <ConfirmDialog
+          title={`Delete “${pendingDelete.name}”?`}
+          description="This removes the dish from your menu. It can't be undone."
+          confirmLabel="Delete dish"
+          onConfirm={() => remove(pendingDelete)}
+          onClose={() => setPendingDelete(null)}
+        />
+      )}
+    </>
+  );
 }

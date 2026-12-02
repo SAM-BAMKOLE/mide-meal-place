@@ -12,27 +12,19 @@ export const siteConfig = {
 
   footerNav: [
     {
-      title: "Company",
+      title: "Explore",
       links: [
+        { name: "Menu", href: "/menu" },
         { name: "About us", href: "/about" },
         { name: "Contact", href: "/contact" },
-        { name: "Careers", href: "/careers" },
       ],
     },
     {
-      title: "Support",
+      title: "Your account",
       links: [
-        { name: "Help centre", href: "/help" },
-        { name: "Track order", href: "/track" },
-        { name: "FAQs", href: "/faq" },
-      ],
-    },
-    {
-      title: "Legal",
-      links: [
-        { name: "Privacy policy", href: "/privacy" },
-        { name: "Terms of service", href: "/terms" },
-        { name: "Cookie policy", href: "/cookies" },
+        { name: "My orders", href: "/orders" },
+        { name: "Cart", href: "/cart" },
+        { name: "Sign in", href: "/signin" },
       ],
     },
   ],

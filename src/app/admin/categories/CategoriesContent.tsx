@@ -1,346 +1,177 @@
-"use client"
+"use client";
 
-import { useState, useEffect } from "react"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import { Badge } from "@/components/ui/badge"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Switch } from "@/components/ui/switch"
-import { useToast } from "@/components/ui/use-toast"
-import { zodResolver } from "@hookform/resolvers/zod"
-import * as z from "zod"
-import { useForm } from "react-hook-form"
-import { Plus, Edit2, Trash2 } from "lucide-react"
-import { ImageUpload } from "@/components/shared/ImageUpload"
-import { useCategories } from "@/hooks/use-categories"
-import { formatNaira } from "@/lib/utils"
+import { useState } from "react";
+import { Pencil, Plus, Tags, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { CategoryFormDialog, type CategoryFormValues } from "@/components/admin/CategoryFormDialog";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { FoodImage } from "@/components/shared/FoodImage";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useCategories } from "@/hooks/use-categories";
 
-const categorySchema = z.object({
-  name: z.string().min(2, "Name must be at least 2 characters"),
-  description: z.string().min(10, "Description must be at least 10 characters"),
-  image: z.string().optional(),
-  isActive: z.boolean().default(true),
-  displayOrder: z.coerce.number().default(0),
-})
-
-type CategoryFormValues = z.infer<typeof categorySchema>
+type DialogState = { mode: "create" } | { mode: "edit"; id: string } | null;
 
 export function AdminCategoriesContent() {
-  const {
-    categories,
-    loading,
-    refetch,
-    createCategory,
-    updateCategory,
-    deleteCategory,
-  } = useCategories()
-  const { toast } = useToast()
+  const { categories, loading, refetch, createCategory, updateCategory, deleteCategory } = useCategories();
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
 
-  const [open, setOpen] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const editing = dialog?.mode === "edit" ? categories.find((category) => category.id === dialog.id) : undefined;
 
-  const form = useForm<CategoryFormValues>({
-    resolver: zodResolver(categorySchema) as any,
-    defaultValues: {
-      name: "",
-      description: "",
-      image: "",
-      isActive: true,
-      displayOrder: 0,
-    },
-  })
+  async function save(values: CategoryFormValues) {
+    const data = {
+      name: values.name,
+      description: values.description || undefined,
+      image: values.image || undefined,
+      isActive: values.isActive,
+      displayOrder: values.displayOrder,
+    };
 
-  useEffect(() => {
-    if (editingId) {
-      const cat = categories.find((c) => c.id === editingId)
-      if (cat) {
-        form.reset({
-          name: cat.name,
-          description: cat.description || "",
-          image: cat.image || "",
-          isActive: cat.isActive,
-          displayOrder: cat.displayOrder,
-        })
-      }
-    } else {
-      form.reset({
-        name: "",
-        description: "",
-        image: "",
-        isActive: true,
-        displayOrder: 0,
-      })
-    }
-  }, [editingId, categories, form])
+    if (dialog?.mode === "edit") await updateCategory(dialog.id, data);
+    else await createCategory(data);
 
-  const onSubmit = async (values: CategoryFormValues) => {
-    setIsSubmitting(true)
+    toast.success(dialog?.mode === "edit" ? "Category updated" : "Category added");
+    await refetch();
+  }
+
+  async function toggleActive(id: string, isActive: boolean) {
     try {
-      if (editingId) {
-        await updateCategory(editingId, {
-          name: values.name,
-          description: values.description,
-          image: values.image || undefined,
-          isActive: values.isActive,
-          displayOrder: values.displayOrder,
-        })
-        toast.success("Category updated")
-      } else {
-        await createCategory({
-          name: values.name,
-          description: values.description,
-          image: values.image || undefined,
-        })
-        toast.success("Category created")
-      }
-      setOpen(false)
-      setEditingId(null)
-      refetch()
-    } catch (error) {
-      toast.error("Failed to save category")
-    } finally {
-      setIsSubmitting(false)
+      await updateCategory(id, { isActive });
+      await refetch();
+    } catch {
+      toast.error("Couldn't update the category.");
     }
   }
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this category?")) return
+  async function remove({ id }: { id: string; name: string }) {
     try {
-      await deleteCategory(id)
-      toast.success("Category deleted")
-      refetch()
-    } catch (error) {
-      toast.error("Failed to delete category")
+      await deleteCategory(id);
+      toast.success("Category deleted");
+      await refetch();
+    } catch {
+      toast.error("Couldn't delete it. A category that still has dishes can't be deleted.");
     }
-  }
-
-  const handleImageUpload = (url: string) => {
-    form.setValue("image", url)
-  }
-
-  if (loading) {
-    return (
-      <div className="mx-auto max-w-7xl px-4 py-8">
-        <div className="h-64 animate-pulse rounded-lg bg-muted" />
-      </div>
-    )
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8">
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Menu Categories</h1>
-          <p className="mt-1 text-muted-foreground">
-            Manage your menu categories
-          </p>
-        </div>
-        <Button
-          onClick={() => {
-            setEditingId(null)
-            setOpen(true)
-          }}
-          className="gap-2"
-        >
-          <Plus className="h-4 w-4" /> Add Category
-        </Button>
-      </div>
+    <>
+      <PageHeader
+        compact
+        title="Categories"
+        description="Group your dishes so customers can find them."
+        action={
+          <Button type="button" className="h-10 rounded-full px-5" onClick={() => setDialog({ mode: "create" })}>
+            <Plus className="size-4" />
+            Add category
+          </Button>
+        }
+      />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">All Categories</CardTitle>
-        </CardHeader>
-        <CardContent>
+      {loading ? (
+        <div className="h-72 animate-pulse rounded-2xl bg-muted" aria-busy="true" />
+      ) : categories.length === 0 ? (
+        <EmptyState icon={Tags} title="No categories yet" description="Add your first category, then fill it with dishes.">
+          <Button type="button" className="h-11 rounded-full px-6" onClick={() => setDialog({ mode: "create" })}>
+            Add category
+          </Button>
+        </EmptyState>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead className="text-center">Image</TableHead>
-                <TableHead className="text-center">Items</TableHead>
-                <TableHead className="text-center">Active</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="pl-5">Category</TableHead>
+                <TableHead className="text-right">Dishes</TableHead>
+                <TableHead className="text-center">Visible</TableHead>
+                <TableHead className="pr-5 text-right">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {categories.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={5}
-                    className="h-24 text-center text-muted-foreground"
-                  >
-                    No categories found
+              {categories.map((category) => (
+                <TableRow key={category.id}>
+                  <TableCell className="pl-5">
+                    <div className="flex items-center gap-3">
+                      <div className="relative size-11 shrink-0 overflow-hidden rounded-lg bg-muted">
+                        <FoodImage src={category.image} alt="" sizes="44px" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-medium">{category.name}</p>
+                        {category.description && (
+                          <p className="max-w-xs truncate text-xs text-muted-foreground">{category.description}</p>
+                        )}
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{category._count?.menuItems ?? 0}</TableCell>
+                  <TableCell className="text-center">
+                    <Switch
+                      aria-label={`Show ${category.name} on the menu`}
+                      checked={category.isActive}
+                      onCheckedChange={(checked) => toggleActive(category.id, checked)}
+                    />
+                  </TableCell>
+                  <TableCell className="pr-5">
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setDialog({ mode: "edit", id: category.id })}
+                        aria-label={`Edit ${category.name}`}
+                      >
+                        <Pencil className="size-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="text-muted-foreground hover:text-destructive"
+                        onClick={() => setPendingDelete({ id: category.id, name: category.name })}
+                        aria-label={`Delete ${category.name}`}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
-              ) : (
-                categories.map((cat) => (
-                  <TableRow key={cat.id} className="hover:bg-muted/50">
-                    <TableCell className="font-medium">{cat.name}</TableCell>
-                    <TableCell className="text-center">
-                      {cat.image ? (
-                        <img
-                          src={cat.image}
-                          alt={cat.name}
-                          className="h-10 w-10 rounded object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-10 w-10 items-center justify-center rounded bg-muted text-xs">
-                          📷
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-center font-mono text-xs">
-                      {cat._count?.menuItems || 0}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <Switch
-                        checked={cat.isActive}
-                        onCheckedChange={() => {
-                          updateCategory(cat.id, { isActive: !cat.isActive })
-                          refetch()
-                        }}
-                      />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        size="icon"
-                        onClick={() => {
-                          setEditingId(cat.id)
-                          setOpen(true)
-                        }}
-                        aria-label="Edit"
-                      >
-                        <Edit2 className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="destructive"
-                        onClick={() => handleDelete(cat.id)}
-                        aria-label="Delete"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
+              ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+        </div>
+      )}
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {editingId ? "Edit Category" : "Add Category"}
-            </DialogTitle>
-            <DialogDescription>Manage menu categories</DialogDescription>
-          </DialogHeader>
-          <form
-            onSubmit={form.handleSubmit(onSubmit as any)}
-            className="space-y-4 p-4"
-          >
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <label className="text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                  Category Name
-                </label>
-                <Input
-                  placeholder="e.g. Rice Dishes"
-                  {...form.register("name")}
-                  disabled={isSubmitting}
-                />
-                {form.formState.errors.name && (
-                  <p className="text-xs text-destructive">
-                    {form.formState.errors.name.message}
-                  </p>
-                )}
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                  Description
-                </label>
-                <Input
-                  placeholder="Describe this category..."
-                  {...form.register("description")}
-                  disabled={isSubmitting}
-                />
-                {form.formState.errors.description && (
-                  <p className="text-xs text-destructive">
-                    {form.formState.errors.description.message}
-                  </p>
-                )}
-              </div>
-            </div>
+      {dialog && (dialog.mode === "create" || editing) && (
+        <CategoryFormDialog
+          category={
+            editing && {
+              id: editing.id,
+              name: editing.name,
+              description: editing.description ?? "",
+              image: editing.image ?? "",
+              isActive: editing.isActive,
+              displayOrder: editing.displayOrder,
+            }
+          }
+          onSubmit={save}
+          onClose={() => setDialog(null)}
+        />
+      )}
 
-            <div className="space-y-2">
-              <label className="text-sm leading-none font-medium">
-                Category Image
-              </label>
-              <ImageUpload
-                currentUrl={form.getValues("image")}
-                endpoint="categoryImage"
-                onUploadComplete={handleImageUpload}
-                label="Upload Category Image"
-              />
-            </div>
-
-            <div className="flex items-center gap-4 pt-4">
-              <label className="flex cursor-pointer items-center gap-2">
-                <Switch
-                  checked={form.getValues("isActive")}
-                  onCheckedChange={(checked) =>
-                    form.setValue("isActive", checked)
-                  }
-                />
-                Active
-              </label>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                Display Order
-              </label>
-              <Input
-                type="number"
-                placeholder="0"
-                {...form.register("displayOrder")}
-                disabled={isSubmitting}
-              />
-            </div>
-
-            <DialogFooter className="border-t pt-6">
-              <Button
-                type="button"
-                onClick={() => setOpen(false)}
-                variant="outline"
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? "Saving..." : "Save Category"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </div>
-  )
+      {pendingDelete && (
+        <ConfirmDialog
+          title={`Delete “${pendingDelete.name}”?`}
+          description="This can't be undone. Dishes in this category must be moved or deleted first."
+          confirmLabel="Delete category"
+          onConfirm={() => remove(pendingDelete)}
+          onClose={() => setPendingDelete(null)}
+        />
+      )}
+    </>
+  );
 }
