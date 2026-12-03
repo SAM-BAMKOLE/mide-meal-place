@@ -1,22 +1,28 @@
-import { prisma, OrderStatus, PaymentStatus } from "@/lib/prisma";
-import { serializePrisma } from "@/lib/data/serialize";
+import { prisma, OrderStatus, PaymentStatus } from "@/lib/prisma"
+import { serializePrisma } from "@/lib/data/serialize"
 
 export async function getDashboardStats() {
-  const [totalOrders, totalRevenue, totalCustomers, pendingOrders, recentOrders] =
-    await Promise.all([
-      prisma.order.count(),
-      prisma.order.aggregate({
-        where: { paymentStatus: "SUCCESS" as PaymentStatus },
-        _sum: { totalAmount: true },
-      }),
-      prisma.user.count({ where: { role: "CUSTOMER" } }),
-      prisma.order.count({ where: { status: "PENDING_PAYMENT" as OrderStatus } }),
-      prisma.order.findMany({
-        orderBy: { createdAt: "desc" },
-        take: 10,
-        include: { orderItems: true },
-      }),
-    ]);
+  const [
+    totalOrders,
+    totalRevenue,
+    totalCustomers,
+    pendingOrders,
+    recentOrders,
+  ] = await Promise.all([
+    prisma.order.count(),
+    prisma.order.aggregate({
+      where: { paymentStatus: "SUCCESS" as PaymentStatus },
+      _sum: { totalAmount: true },
+    }),
+    prisma.user.count({ where: { role: "CUSTOMER" } }),
+    prisma.order.count({ where: { status: "PENDING_PAYMENT" as OrderStatus } }),
+    prisma.order.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      include: { orderItems: true },
+      where: { paymentStatus: { not: "FAILED" as PaymentStatus } },
+    }),
+  ])
 
   return {
     totalOrders,
@@ -28,21 +34,24 @@ export async function getDashboardStats() {
     totalRevenueTrend: "+8%",
     customerTrend: "+5%",
     pendingOrderTrend: "-2%",
-  };
+  }
 }
 
 export async function getOrders(page = 1, limit = 20, status?: OrderStatus) {
-  const where = status ? { status } : {};
+  const where = status ? { status } : {}
   const [orders, total] = await Promise.all([
     prisma.order.findMany({
       where,
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * limit,
       take: limit,
-      include: { orderItems: { include: { menuItem: true } }, user: { select: { id: true, name: true, email: true } } },
+      include: {
+        orderItems: { include: { menuItem: true } },
+        user: { select: { id: true, name: true, email: true } },
+      },
     }),
     prisma.order.count({ where }),
-  ]);
+  ])
 
   return {
     orders: serializePrisma(orders),
@@ -50,7 +59,7 @@ export async function getOrders(page = 1, limit = 20, status?: OrderStatus) {
     page,
     limit,
     totalPages: Math.ceil(total / limit),
-  };
+  }
 }
 
 export async function getOrderById(orderId: string) {
@@ -60,22 +69,31 @@ export async function getOrderById(orderId: string) {
       orderItems: { include: { menuItem: true } },
       user: { select: { id: true, name: true, email: true } },
     },
-  });
-  return order ? serializePrisma(order) : null;
+  })
+  return order ? serializePrisma(order) : null
 }
 
-export async function updateOrderStatus(orderId: string, status: OrderStatus, paymentStatus?: PaymentStatus) {
+export async function updateOrderStatus(
+  orderId: string,
+  status: OrderStatus,
+  paymentStatus?: PaymentStatus
+) {
   const order = await prisma.order.update({
     where: { id: orderId },
     data: { status, ...(paymentStatus ? { paymentStatus } : {}) },
-  });
-  return serializePrisma(order);
+  })
+  return serializePrisma(order)
 }
 
-export async function getMenuItemsAdmin(page = 1, limit = 20, search?: string, categoryId?: string) {
-  const where: any = {};
-  if (search) where.name = { contains: search, mode: "insensitive" };
-  if (categoryId) where.categoryId = categoryId;
+export async function getMenuItemsAdmin(
+  page = 1,
+  limit = 20,
+  search?: string,
+  categoryId?: string
+) {
+  const where: any = {}
+  if (search) where.name = { contains: search, mode: "insensitive" }
+  if (categoryId) where.categoryId = categoryId
 
   const [items, total] = await Promise.all([
     prisma.menuItem.findMany({
@@ -86,7 +104,7 @@ export async function getMenuItemsAdmin(page = 1, limit = 20, search?: string, c
       include: { category: { select: { id: true, name: true } } },
     }),
     prisma.menuItem.count({ where }),
-  ]);
+  ])
 
   return {
     items: serializePrisma(items),
@@ -94,7 +112,7 @@ export async function getMenuItemsAdmin(page = 1, limit = 20, search?: string, c
     page,
     limit,
     totalPages: Math.ceil(total / limit),
-  };
+  }
 }
 
 export async function getCategoriesAdmin() {
@@ -103,49 +121,68 @@ export async function getCategoriesAdmin() {
     include: {
       _count: { select: { menuItems: true } },
     },
-  });
+  })
 }
 
-export async function createCategory(data: { name: string; description?: string; image?: string }) {
-  return prisma.category.create({ data });
+export async function createCategory(data: {
+  name: string
+  description?: string
+  image?: string
+}) {
+  return prisma.category.create({ data })
 }
 
-export async function updateCategory(id: string, data: { name?: string; description?: string; image?: string; isActive?: boolean; displayOrder?: number }) {
-  return prisma.category.update({ where: { id }, data });
+export async function updateCategory(
+  id: string,
+  data: {
+    name?: string
+    description?: string
+    image?: string
+    isActive?: boolean
+    displayOrder?: number
+  }
+) {
+  return prisma.category.update({ where: { id }, data })
 }
 
 export async function deleteCategory(id: string) {
-  return prisma.category.delete({ where: { id } });
+  return prisma.category.delete({ where: { id } })
 }
 
 export async function createMenuItem(data: {
-  name: string;
-  description?: string;
-  price: number;
-  image?: string;
-  categoryId: string;
-  isAvailable?: boolean;
-  displayOrder?: number;
+  name: string
+  description?: string
+  price: number
+  image?: string
+  categoryId: string
+  isAvailable?: boolean
+  displayOrder?: number
 }) {
-  return prisma.menuItem.create({ data });
+  return prisma.menuItem.create({ data })
 }
 
-export async function updateMenuItem(id: string, data: {
-  name?: string;
-  description?: string;
-  price?: number;
-  image?: string;
-  categoryId?: string;
-  isAvailable?: boolean;
-  displayOrder?: number;
-}) {
-  return prisma.menuItem.update({ where: { id }, data });
+export async function updateMenuItem(
+  id: string,
+  data: {
+    name?: string
+    description?: string
+    price?: number
+    image?: string
+    categoryId?: string
+    isAvailable?: boolean
+    displayOrder?: number
+  }
+) {
+  return prisma.menuItem.update({ where: { id }, data })
 }
 
 export async function deleteMenuItem(id: string) {
-  return prisma.menuItem.delete({ where: { id } });
+  return prisma.menuItem.delete({ where: { id } })
 }
 
-export async function toggleMenuItemAvailability(id: string, isAvailable: boolean) {
-  return prisma.menuItem.update({ where: { id }, data: { isAvailable } });
+export async function toggleMenuItemAvailability(
+  id: string,
+  isAvailable: boolean
+) {
+  return prisma.menuItem.update({ where: { id }, data: { isAvailable } })
 }

@@ -1,15 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { generateReactHelpers } from "@uploadthing/react";
 import { ImagePlus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import type { ourFileRouter } from "@/lib/uploadthing/router";
+import { useUploadThing } from "@/lib/uploadthing";
 import { cn } from "@/lib/utils";
 import { FoodImage } from "./FoodImage";
-
-const { useUploadThing } = generateReactHelpers<typeof ourFileRouter>();
 
 // Keep these in step with the limits in your file router, which is what enforces them.
 const MAX_SIZE_MB = 2;
@@ -38,14 +35,15 @@ export function ImageUpload({
   const { startUpload, isUploading } = useUploadThing(endpoint, {
     onUploadProgress: (value) => setProgress(value),
     onClientUploadComplete: (files) => {
-      const data = files[0]?.serverData as { url?: string } | null | undefined;
+      const file = files[0];
+      const url = file?.serverData?.ufsUrl ?? file?.ufsUrl ?? file?.url;
 
-      if (!data?.url) {
+      if (!url) {
         toast.error("The upload finished, but no image link came back.");
         return;
       }
 
-      onUploadComplete(data.url);
+      onUploadComplete(url);
       toast.success("Image uploaded");
     },
     onUploadError: (error) => {

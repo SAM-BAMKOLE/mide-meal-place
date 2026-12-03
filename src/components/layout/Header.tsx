@@ -51,7 +51,7 @@ export function Header() {
                 {item.name}
               </Link>
             ))}
-            {session?.user?.role === "ADMIN" && (
+            {(session?.user as { role?: string })?.role === "ADMIN" && (
               <Link
                 href="/admin"
                 aria-current={isActive("/admin") ? "page" : undefined}
